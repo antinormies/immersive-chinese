@@ -2,8 +2,12 @@ package com.antinormies.immersivechinese.feature.lesson
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.antinormies.immersivechinese.core.common.HanziInfo
 import com.antinormies.immersivechinese.core.common.HanziPinyinTable
+import com.antinormies.immersivechinese.core.common.HanziSegment
+import com.antinormies.immersivechinese.core.common.HanziSegmenter
 import com.antinormies.immersivechinese.core.common.ListeningState
+import com.antinormies.immersivechinese.core.common.buildHanziLookup
 import com.antinormies.immersivechinese.core.common.PinyinUtils
 import com.antinormies.immersivechinese.core.common.SpeechGrader
 import com.antinormies.immersivechinese.core.common.SpeechValidator
@@ -12,10 +16,12 @@ import com.antinormies.immersivechinese.core.common.VoiceMatch
 import com.antinormies.immersivechinese.core.common.VoiceResult
 import com.antinormies.immersivechinese.core.domain.usecase.AwardXpUseCase
 import com.antinormies.immersivechinese.core.domain.usecase.CompleteLessonUseCase
+import com.antinormies.immersivechinese.core.domain.usecase.GetAllWordsUseCase
 import com.antinormies.immersivechinese.core.domain.usecase.GetLessonUseCase
 import com.antinormies.immersivechinese.core.domain.usecase.GetPinyinTableUseCase
 import com.antinormies.immersivechinese.core.domain.usecase.LoseHeartUseCase
 import com.antinormies.immersivechinese.core.domain.usecase.ObserveSettingsUseCase
+import com.antinormies.immersivechinese.core.domain.usecase.ObserveStatsUseCase
 import com.antinormies.immersivechinese.core.domain.usecase.RecordWordResultUseCase
 import com.antinormies.immersivechinese.core.model.DEFAULT_HEARTS
 import com.antinormies.immersivechinese.core.model.Exercise
@@ -50,6 +56,7 @@ data class LessonUiState(
     val remainingChips: List<String> = emptyList(),
     val speechFeedback: SpeechFeedback? = null,
     val listening: Boolean = false,
+    val writeTyped: String = "",
     val hearts: Int = DEFAULT_HEARTS,
     val unlimitedHearts: Boolean = false,
     val showPinyin: Boolean = true,
@@ -58,6 +65,8 @@ data class LessonUiState(
     val correctCount: Int = 0,
     val wrongCount: Int = 0,
     val finished: Boolean = false,
+    val dictionary: Set<String> = emptySet(),
+    val lookup: Map<String, HanziInfo> = emptyMap(),
 ) {
     val progressFraction: Float
         get() = (lesson?.exercises?.size ?: 0).let { if (it == 0) 0f else currentIndex.toFloat() / it }
@@ -66,12 +75,14 @@ data class LessonUiState(
 @HiltViewModel
 class LessonViewModel @Inject constructor(
     private val getLesson: GetLessonUseCase,
+    private val getAllWords: GetAllWordsUseCase,
     private val getPinyinTable: GetPinyinTableUseCase,
     private val recordWordResult: RecordWordResultUseCase,
     private val completeLesson: CompleteLessonUseCase,
     private val awardXp: AwardXpUseCase,
     private val loseHeart: LoseHeartUseCase,
     private val observeSettings: ObserveSettingsUseCase,
+    private val observeStats: ObserveStatsUseCase,
     private val ttsEngine: TtsEngine,
     private val speechValidator: SpeechValidator,
 ) : ViewModel() {
@@ -89,6 +100,7 @@ class LessonViewModel @Inject constructor(
         lessonIndex = index
         viewModelScope.launch {
             val settings = observeSettings().first()
+            val stats = observeStats().first()
             _state.update {
                 it.copy(
                     showPinyin = settings.showPinyin,
@@ -101,15 +113,24 @@ class LessonViewModel @Inject constructor(
                 _state.update { it.copy(loading = false, finished = true) }
                 return@launch
             }
-            pinyinTable = getPinyinTable()
+            val table = getPinyinTable()
+            pinyinTable = table
+            val words = getAllWords()
+            val lookup = buildHanziLookup(words, table)
             _state.update {
                 it.copy(
                     loading = false,
                     lesson = lesson,
+                    dictionary = words.map { it.hanzi }.toSet(),
+                    lookup = lookup,
                     currentIndex = 0,
                     selectedIndex = null,
-                    phase = LessonPhase.ANSWERING,
-                    hearts = if (settings.unlimitedHearts) it.hearts else DEFAULT_HEARTS,
+                    phase = if (!settings.unlimitedHearts && (stats?.hearts ?: DEFAULT_HEARTS) <= 0) {
+                        LessonPhase.OUT_OF_HEARTS
+                    } else {
+                        LessonPhase.ANSWERING
+                    },
+                    hearts = if (settings.unlimitedHearts) DEFAULT_HEARTS else (stats?.hearts ?: DEFAULT_HEARTS),
                     xpGained = 0,
                     correctCount = 0,
                     wrongCount = 0,
@@ -119,6 +140,7 @@ class LessonViewModel @Inject constructor(
                     remainingChips = emptyList(),
                     speechFeedback = null,
                     listening = false,
+                    writeTyped = "",
                     finished = false,
                 )
             }
@@ -129,6 +151,14 @@ class LessonViewModel @Inject constructor(
 
     fun playAudio(text: String) = ttsEngine.speak(text)
 
+    fun segmentsFor(text: String): List<HanziSegment> = HanziSegmenter.segment(text, _state.value.dictionary)
+
+    fun explain(text: String): HanziInfo? = _state.value.lookup[text]
+
+    fun onWriteTypedChange(text: String) {
+        _state.update { it.copy(writeTyped = text) }
+    }
+
     fun selectOption(index: Int) {
         val s = _state.value
         if (s.phase != LessonPhase.ANSWERING) return
@@ -138,15 +168,18 @@ class LessonViewModel @Inject constructor(
     fun checkAnswer() {
         val s = _state.value
         val ex = currentExercise ?: return
-        if (s.phase != LessonPhase.ANSWERING || s.selectedIndex == null) return
+        if (s.phase != LessonPhase.ANSWERING) return
         val correct = when (ex) {
-            is Exercise.Choice -> ex.correctIndex == s.selectedIndex
-            is Exercise.StoryCheckpoint -> ex.question.answerIndex == s.selectedIndex
+            is Exercise.Choice -> s.selectedIndex != null && ex.correctIndex == s.selectedIndex
+            is Exercise.ListenChoose -> s.selectedIndex != null && ex.correctIndex == s.selectedIndex
+            is Exercise.StoryCheckpoint -> s.selectedIndex != null && ex.question.answerIndex == s.selectedIndex
+            is Exercise.BuildSentence -> s.built.joinToString("") == ex.target
             else -> false
         }
         val isIntro = ex is Exercise.IntroWord
         if (correct) {
-            viewModelScope.launch { recordWordResult(wordIdOf(ex) ?: "", true, isIntro) }
+            val id = wordIdOf(ex)
+            if (id != null) viewModelScope.launch { recordWordResult(id, true, isIntro) }
         }
         _state.update {
             it.copy(
@@ -156,30 +189,36 @@ class LessonViewModel @Inject constructor(
                 wrongCount = it.wrongCount + if (correct) 0 else 1,
             )
         }
-        if (!correct) loseHeart()
+        if (!correct) applyHeartLoss()
     }
 
     fun onIntroGotIt() {
         val s = _state.value
         val ex = currentExercise ?: return
-        viewModelScope.launch { recordWordResult(wordIdOf(ex) ?: "", true, true) }
+        val id = wordIdOf(ex)
+        if (id != null) viewModelScope.launch { recordWordResult(id, true, true) }
         _state.update { it.copy(phase = LessonPhase.CORRECT, correctCount = it.correctCount + 1) }
     }
 
-    private fun loseHeart() {
+    private fun applyHeartLoss() {
         val s = _state.value
         if (s.unlimitedHearts) return
+        viewModelScope.launch { loseHeart() }
         if (s.hearts - 1 <= 0) {
+            val earned = s.correctCount * 5
+            if (earned > 0) {
+                val minutes = ((System.currentTimeMillis() - startTime) / 60_000L).toInt().coerceAtLeast(1)
+                viewModelScope.launch { awardXp(earned, minutes) }
+            }
             _state.update { it.copy(hearts = 0, phase = LessonPhase.OUT_OF_HEARTS) }
         } else {
-            viewModelScope.launch { loseHeart() }
             _state.update { it.copy(hearts = it.hearts - 1) }
         }
     }
 
     fun advance() {
         val s = _state.value
-        if (s.phase != LessonPhase.CORRECT) return
+        if (s.phase != LessonPhase.CORRECT && s.phase != LessonPhase.WRONG) return
         val ex = currentExercise ?: return
         val idx = s.currentIndex + 1
         if (idx >= (s.lesson?.exercises?.size ?: 0)) {
@@ -189,12 +228,15 @@ class LessonViewModel @Inject constructor(
                 it.copy(
                     currentIndex = idx,
                     selectedIndex = null,
+                    firstTap = null,
+                    matchedPairs = emptySet(),
                     phase = LessonPhase.ANSWERING,
                     showAnswer = false,
                     built = emptyList(),
                     remainingChips = emptyList(),
                     speechFeedback = null,
                     listening = false,
+                    writeTyped = "",
                     shakeTick = it.shakeTick + 1,
                 )
             }
@@ -255,7 +297,7 @@ class LessonViewModel @Inject constructor(
         if (s.phase != LessonPhase.ANSWERING) return
         val built = s.built.toMutableList().also { it.add(chip) }
         val remaining = s.remainingChips.toMutableList().also { it.remove(chip) }
-        val done = built.joinToString(" ") == ex.target
+        val done = built.joinToString("") == ex.target
         _state.update {
             it.copy(
                 built = built,
@@ -293,7 +335,8 @@ class LessonViewModel @Inject constructor(
                     _state.update { it.copy(listening = false) }
                     when (v.match) {
                         VoiceMatch.PERFECT, VoiceMatch.CORRECT -> {
-                            viewModelScope.launch { recordWordResult(ex.wordId ?: "", true) }
+                            val id = ex.wordId
+                            if (id != null) viewModelScope.launch { recordWordResult(id, true) }
                             _state.update {
                                 it.copy(
                                     speechFeedback = SpeechFeedback(v.match, if (v.match == VoiceMatch.PERFECT) "Perfect! 🎉" else "Great! ✅", v.recognized),
@@ -321,12 +364,42 @@ class LessonViewModel @Inject constructor(
         val typedNoTones = PinyinUtils.stripTones(clean).replace(" ", "")
         val targetNoTones = PinyinUtils.stripTones(ex.pinyin).replace(" ", "")
         if (hanziMatch || typedNoTones == targetNoTones) {
-            viewModelScope.launch { recordWordResult(ex.wordId ?: "", true) }
+            val id = ex.wordId
+            if (id != null) viewModelScope.launch { recordWordResult(id, true) }
             _state.update {
                 it.copy(speechFeedback = SpeechFeedback(VoiceMatch.PERFECT, "Correct! ✅", clean), phase = LessonPhase.CORRECT, correctCount = it.correctCount + 1)
             }
         } else {
             _state.update { it.copy(speechFeedback = SpeechFeedback(VoiceMatch.WRONG, "The line is ${ex.hanzi} (${ex.pinyin})", clean)) }
+        }
+    }
+
+    fun checkWriteAnswer(exercise: Exercise.WriteCharacter, text: String) {
+        val s = _state.value
+        if (s.phase != LessonPhase.ANSWERING) return
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        val hanziMatch = PinyinUtils.normalizeHanzi(clean) == PinyinUtils.normalizeHanzi(exercise.hanzi)
+        val typedNoTones = PinyinUtils.stripTones(clean).replace(" ", "")
+        val targetNoTones = PinyinUtils.stripTones(exercise.pinyin).replace(" ", "")
+        if (hanziMatch || typedNoTones == targetNoTones) {
+            viewModelScope.launch { recordWordResult(exercise.wordId, true) }
+            _state.update {
+                it.copy(
+                    phase = LessonPhase.CORRECT,
+                    correctCount = it.correctCount + 1,
+                    showAnswer = false,
+                )
+            }
+        } else {
+            _state.update {
+                it.copy(
+                    phase = LessonPhase.WRONG,
+                    showAnswer = true,
+                    wrongCount = it.wrongCount + 1,
+                )
+            }
+            applyHeartLoss()
         }
     }
 
@@ -338,10 +411,9 @@ class LessonViewModel @Inject constructor(
         val xp = 10 + s.xpGained + s.correctCount * 5
         val minutes = ((System.currentTimeMillis() - startTime) / 60_000L).toInt().coerceAtLeast(1)
         viewModelScope.launch {
-            awardXp(xp, minutes)
             if (s.lesson != null) completeLesson(s.lesson.id, xp, score, minutes)
         }
-        _state.update { it.copy(finished = true, xpGained = xp) }
+        _state.update { it.copy(finished = true, xpGained = xp, phase = LessonPhase.COMPLETED) }
     }
 
     private fun wordIdOf(ex: Exercise): String? = when (ex) {
@@ -351,6 +423,7 @@ class LessonViewModel @Inject constructor(
         is Exercise.TapPairs -> ex.words.firstOrNull()?.id
         is Exercise.Speak -> ex.wordId
         is Exercise.BuildSentence -> ex.wordId
+        is Exercise.WriteCharacter -> ex.wordId
         is Exercise.StoryCheckpoint -> null
     }
 

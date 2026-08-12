@@ -22,6 +22,16 @@ object LessonGenerator {
         rng: Random = Random(level * 7919L + index * 104729L),
     ): Lesson {
         val chunks = words.chunked(WORDS_PER_LESSON)
+        if (chunks.isEmpty()) {
+            return Lesson(
+                id = "hsk${level}_lesson_${index + 1}",
+                level = level,
+                index = index,
+                title = title,
+                exercises = emptyList(),
+                words = emptyList(),
+            )
+        }
         val chunk = chunks[index.coerceIn(0, chunks.lastIndex)]
         val pool = words.filter { it.id !in chunk.map { w -> w.id } }
         val exercises = mutableListOf<Exercise>()
@@ -42,6 +52,7 @@ object LessonGenerator {
             if (rng.nextFloat() < 0.6f) {
                 exercises += Exercise.Speak(w.id, "Say this word", w.hanzi, w.pinyin, w.meaning)
             }
+            exercises += Exercise.WriteCharacter(w.id, w.hanzi, w.pinyin, w.meaning)
             if (w.example != null && w.exampleSegments.size >= 2) {
                 val distractChips = pool.shuffled(rng).take(2).map { it.hanzi }
                 val chips = (w.exampleSegments + distractChips).shuffled(rng)

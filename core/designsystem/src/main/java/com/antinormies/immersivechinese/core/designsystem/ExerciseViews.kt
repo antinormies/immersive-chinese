@@ -40,6 +40,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.antinormies.immersivechinese.core.common.HanziInfo
+import com.antinormies.immersivechinese.core.common.HanziSegment
 import kotlinx.coroutines.delay
 
 @Composable
@@ -71,19 +73,33 @@ fun HanziDisplay(
     hanziSize: TextUnit = 56.sp,
     onSpeak: (() -> Unit)? = null,
     meaningVisible: Boolean = true,
+    tappableSegments: List<HanziSegment>? = null,
+    onSegmentSpeak: ((String) -> Unit)? = null,
+    onExplain: ((String) -> HanziInfo?)? = null,
 ) {
     Column(
         modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(
-            hanzi,
-            fontSize = hanziSize,
-            style = MaterialTheme.typography.displayMedium,
-            color = Ink,
-            textAlign = TextAlign.Center,
-        )
+        if (tappableSegments != null && onExplain != null) {
+            TapToLearnText(
+                text = hanzi,
+                segments = tappableSegments,
+                onSpeak = onSegmentSpeak ?: { _ -> },
+                onExplain = onExplain,
+                fontSize = hanziSize,
+                textStyle = MaterialTheme.typography.displayMedium,
+            )
+        } else {
+            Text(
+                hanzi,
+                fontSize = hanziSize,
+                style = MaterialTheme.typography.displayMedium,
+                color = Ink,
+                textAlign = TextAlign.Center,
+            )
+        }
         if (pinyin != null) {
             Text(
                 pinyin,

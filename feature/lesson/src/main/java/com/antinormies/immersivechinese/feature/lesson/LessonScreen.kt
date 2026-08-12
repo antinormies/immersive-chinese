@@ -1,5 +1,9 @@
 package com.antinormies.immersivechinese.feature.lesson
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -41,9 +45,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.antinormies.immersivechinese.core.common.VoiceMatch
@@ -70,6 +76,8 @@ import com.antinormies.immersivechinese.core.designsystem.PairTile
 import com.antinormies.immersivechinese.core.designsystem.Red
 import com.antinormies.immersivechinese.core.designsystem.SentenceChip
 import com.antinormies.immersivechinese.core.designsystem.SpeakerButton
+import com.antinormies.immersivechinese.core.designsystem.TapToLearnText
+import com.antinormies.immersivechinese.core.designsystem.WritePad
 import com.antinormies.immersivechinese.core.model.Exercise
 import kotlinx.coroutines.delay
 
@@ -97,13 +105,12 @@ fun LessonScreen(level: Int, index: Int, onExit: () -> Unit) {
                 state.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = Green)
                 }
+                state.lesson?.exercises.isNullOrEmpty() -> EmptyLessonView(onExit)
                 state.phase == LessonPhase.COMPLETED -> LessonResultView(state, onExit)
                 state.phase == LessonPhase.OUT_OF_HEARTS -> OutOfHeartsView(onExit)
                 else -> {
-                    Column(Modifier.weight(1f)) {
-                        ExerciseContent(state, viewModel)
-                        Footer(state, viewModel)
-                    }
+                    ExerciseContent(state, viewModel, Modifier.weight(1f))
+                    Footer(state, viewModel)
                 }
             }
         }
@@ -138,10 +145,10 @@ private fun LessonTopBar(state: LessonUiState, onBack: () -> Unit) {
 }
 
 @Composable
-private fun ExerciseContent(state: LessonUiState, viewModel: LessonViewModel) {
+private fun ExerciseContent(state: LessonUiState, viewModel: LessonViewModel, modifier: Modifier = Modifier) {
     val exercise = viewModel.currentExercise ?: return
     Column(
-        Modifier
+        modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp),
@@ -164,6 +171,7 @@ private fun ExerciseContent(state: LessonUiState, viewModel: LessonViewModel) {
             is Exercise.Speak -> SpeakView(exercise, state, viewModel)
             is Exercise.BuildSentence -> BuildView(exercise, state, viewModel)
             is Exercise.StoryCheckpoint -> CheckpointView(exercise, state, viewModel)
+            is Exercise.WriteCharacter -> WriteView(exercise, state, viewModel)
         }
     }
 }
@@ -184,12 +192,16 @@ private fun IntroView(exercise: Exercise.IntroWord, state: LessonUiState, viewMo
     ) {
         Text("New word", style = MaterialTheme.typography.labelSmall, color = InkSoft)
         Spacer(Modifier.height(8.dp))
+        val introSegments = remember(word.hanzi, state.dictionary) { viewModel.segmentsFor(word.hanzi) }
         HanziDisplay(
             hanzi = word.hanzi,
             pinyin = word.pinyin,
             meaning = word.meaning,
             meaningVisible = revealed,
             onSpeak = { viewModel.playAudio(word.hanzi) },
+            tappableSegments = introSegments.takeIf { revealed },
+            onSegmentSpeak = viewModel::playAudio,
+            onExplain = viewModel::explain,
         )
         Spacer(Modifier.height(8.dp))
         if (revealed) {
@@ -216,7 +228,14 @@ private fun IntroView(exercise: Exercise.IntroWord, state: LessonUiState, viewMo
                 SpeakerButton({ viewModel.playAudio(example) }, size = 32.dp)
             }
             Spacer(Modifier.height(4.dp))
-            Text(example, fontSize = 22.sp, color = Ink, style = MaterialTheme.typography.titleLarge)
+            val exampleSegments = remember(example, state.dictionary) { viewModel.segmentsFor(example) }
+            TapToLearnText(
+                text = example,
+                segments = exampleSegments,
+                onSpeak = viewModel::playAudio,
+                onExplain = viewModel::explain,
+                fontSize = 22.sp,
+            )
             word.examplePinyin?.let {
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = Blue)
             }
@@ -342,12 +361,16 @@ private fun SpeakView(exercise: Exercise.Speak, state: LessonUiState, viewModel:
         Text(it, style = MaterialTheme.typography.labelMedium, color = Blue)
     }
     Spacer(Modifier.height(12.dp))
+    val speakSegments = remember(exercise.hanzi, state.dictionary) { viewModel.segmentsFor(exercise.hanzi) }
     HanziDisplay(
         hanzi = exercise.hanzi,
         pinyin = exercise.pinyin,
         meaning = exercise.meaning,
         onSpeak = { viewModel.playAudio(exercise.hanzi) },
         hanziSize = 44.sp,
+        tappableSegments = speakSegments,
+        onSegmentSpeak = viewModel::playAudio,
+        onExplain = viewModel::explain,
     )
     Spacer(Modifier.height(8.dp))
 
@@ -355,9 +378,19 @@ private fun SpeakView(exercise: Exercise.Speak, state: LessonUiState, viewModel:
         Text("Listening…", style = MaterialTheme.typography.titleMedium, color = Red)
         Spacer(Modifier.height(4.dp))
     }
+    val context = LocalContext.current
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) viewModel.startListening()
+    }
     MicButton(
         listening = state.listening,
-        onClick = { viewModel.startListening() },
+        onClick = {
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                viewModel.startListening()
+            } else {
+                permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        },
     )
     Spacer(Modifier.height(8.dp))
 
@@ -417,6 +450,52 @@ private fun SpeakView(exercise: Exercise.Speak, state: LessonUiState, viewModel:
         }
     }
     Spacer(Modifier.height(8.dp))
+}
+
+@Composable
+private fun WriteView(exercise: Exercise.WriteCharacter, state: LessonUiState, viewModel: LessonViewModel) {
+    Spacer(Modifier.height(12.dp))
+    Text("Write this character", style = MaterialTheme.typography.headlineSmall, color = Ink, textAlign = TextAlign.Center)
+    Text(exercise.meaning, style = MaterialTheme.typography.bodyMedium, color = InkSoft, textAlign = TextAlign.Center)
+    Spacer(Modifier.height(12.dp))
+    WritePad(guide = exercise.hanzi, enabled = state.phase == LessonPhase.ANSWERING)
+    Spacer(Modifier.height(10.dp))
+    if (state.phase == LessonPhase.WRONG && state.showAnswer) {
+        FeedbackBanner("Answer: ${exercise.hanzi} (${exercise.pinyin})", Red)
+    }
+}
+
+@Composable
+private fun WriteControls(exercise: Exercise.WriteCharacter, state: LessonUiState, viewModel: LessonViewModel) {
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        OutlinedTextField(
+            value = state.writeTyped,
+            onValueChange = viewModel::onWriteTypedChange,
+            placeholder = { Text("Type what you wrote") },
+            singleLine = true,
+            modifier = Modifier.weight(1f),
+            shape = RoundedCornerShape(12.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = Green,
+                unfocusedBorderColor = DisabledGray,
+                cursorColor = Green,
+            ),
+        )
+        DuoButton(
+            text = "Check",
+            onClick = {
+                viewModel.checkWriteAnswer(exercise, state.writeTyped)
+                viewModel.onWriteTypedChange("")
+            },
+            modifier = Modifier.width(96.dp),
+            enabled = state.writeTyped.isNotBlank() && state.phase == LessonPhase.ANSWERING,
+            height = 50.dp,
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -485,8 +564,15 @@ private fun CheckpointView(exercise: Exercise.StoryCheckpoint, state: LessonUiSt
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         exercise.passage.forEach { sentence ->
+            val passageSegments = remember(sentence.hanzi, state.dictionary) { viewModel.segmentsFor(sentence.hanzi) }
             Column(Modifier.clickable { viewModel.playAudio(sentence.hanzi) }) {
-                Text(sentence.hanzi, fontSize = 19.sp, color = Ink, style = MaterialTheme.typography.titleMedium)
+                TapToLearnText(
+                    text = sentence.hanzi,
+                    segments = passageSegments,
+                    onSpeak = viewModel::playAudio,
+                    onExplain = viewModel::explain,
+                    fontSize = 19.sp,
+                )
                 Text(sentence.pinyin, style = MaterialTheme.typography.bodySmall, color = Blue)
             }
         }
@@ -562,6 +648,9 @@ private fun Footer(state: LessonUiState, viewModel: LessonViewModel) {
                     is Exercise.TapPairs -> {
                         Spacer(Modifier.height(8.dp))
                     }
+                    is Exercise.WriteCharacter -> {
+                        WriteControls(exercise = ex, state = state, viewModel = viewModel)
+                    }
                     null -> Unit
                 }
             }
@@ -600,6 +689,33 @@ private fun LessonResultView(state: LessonUiState, onExit: () -> Unit) {
         )
         Spacer(Modifier.height(28.dp))
         DuoButton("Continue", onClick = onExit)
+    }
+}
+
+@Composable
+private fun EmptyLessonView(onExit: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Box(
+            Modifier.size(96.dp).clip(CircleShape).background(DisabledGray),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(52.dp))
+        }
+        Spacer(Modifier.height(20.dp))
+        Text("Nothing to practice yet", style = MaterialTheme.typography.displaySmall, color = Ink)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "This lesson has no content. Try another lesson or check back after more words are added.",
+            style = MaterialTheme.typography.bodyLarge,
+            color = InkSoft,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(28.dp))
+        DuoButton("Back to path", onClick = onExit, color = Green)
     }
 }
 

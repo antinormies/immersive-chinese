@@ -6,6 +6,7 @@ import com.antinormies.immersivechinese.core.model.Conversation
 import com.antinormies.immersivechinese.core.model.HskLevel
 import com.antinormies.immersivechinese.core.model.Lesson
 import com.antinormies.immersivechinese.core.model.Story
+import com.antinormies.immersivechinese.core.model.Word
 import com.antinormies.immersivechinese.core.domain.ConversationContent
 import com.antinormies.immersivechinese.core.domain.StoryContent
 import javax.inject.Inject
@@ -32,6 +33,12 @@ class GetPinyinTableUseCase @Inject constructor(
     private val repository: ContentRepository,
 ) {
     suspend operator fun invoke(): HanziPinyinTable = repository.pinyinTable()
+}
+
+class GetAllWordsUseCase @Inject constructor(
+    private val repository: ContentRepository,
+) {
+    suspend operator fun invoke(): List<Word> = repository.allWords()
 }
 
 class GetStoriesUseCase @Inject constructor(

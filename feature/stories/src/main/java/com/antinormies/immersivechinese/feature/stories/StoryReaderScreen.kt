@@ -49,6 +49,7 @@ import com.antinormies.immersivechinese.core.designsystem.Ink
 import com.antinormies.immersivechinese.core.designsystem.InkSoft
 import com.antinormies.immersivechinese.core.designsystem.OptionChip
 import com.antinormies.immersivechinese.core.designsystem.OptionState
+import com.antinormies.immersivechinese.core.designsystem.TapToLearnText
 
 @Composable
 fun StoryReaderScreen(storyId: String, onExit: () -> Unit) {
@@ -92,6 +93,7 @@ private fun ReadingView(state: StoryUiState, viewModel: StoryViewModel) {
             .padding(20.dp),
     ) {
         state.sentences.forEach { sentence ->
+            val segments = remember(sentence.hanzi, state.dictionary) { viewModel.segmentsFor(sentence.hanzi) }
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -102,7 +104,14 @@ private fun ReadingView(state: StoryUiState, viewModel: StoryViewModel) {
                     .padding(end = 8.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(sentence.hanzi, fontSize = 19.sp, color = Ink, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    TapToLearnText(
+                        text = sentence.hanzi,
+                        segments = segments,
+                        onSpeak = viewModel::speakText,
+                        onExplain = viewModel::explain,
+                        fontSize = 19.sp,
+                        modifier = Modifier.weight(1f),
+                    )
                     Icon(Icons.Rounded.VolumeUp, contentDescription = "Listen", tint = Blue, modifier = Modifier.size(24.dp).clickable { viewModel.speak(sentence) })
                 }
                 if (state.showPinyin) {
@@ -137,7 +146,14 @@ private fun QuizView(state: StoryUiState, viewModel: StoryViewModel, onExit: () 
         Spacer(Modifier.height(8.dp))
         Text("${state.quizIndex + 1}/${state.questions.size}", style = MaterialTheme.typography.labelMedium, color = InkSoft)
         Spacer(Modifier.height(12.dp))
-        Text(q.question, style = MaterialTheme.typography.titleMedium, color = Ink)
+        val questionSegments = remember(q.question, state.dictionary) { viewModel.segmentsFor(q.question) }
+        TapToLearnText(
+            text = q.question,
+            segments = questionSegments,
+            onSpeak = viewModel::speakText,
+            onExplain = viewModel::explain,
+            fontSize = 16.sp,
+        )
         if (state.showTranslation) {
             Text(q.questionTranslation, style = MaterialTheme.typography.bodyMedium, color = InkSoft)
         }

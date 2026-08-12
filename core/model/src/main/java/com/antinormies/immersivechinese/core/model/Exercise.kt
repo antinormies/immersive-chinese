@@ -51,6 +51,16 @@ sealed interface Exercise {
         override val id get() = "speak_${wordId ?: "line"}_$hanzi"
     }
 
+    data class WriteCharacter(
+        val wordId: String,
+        val hanzi: String,
+        val pinyin: String,
+        val meaning: String,
+        override val xp: Int = 15,
+    ) : Exercise {
+        override val id get() = "write_$wordId"
+    }
+
     data class BuildSentence(
         val wordId: String,
         val target: String,

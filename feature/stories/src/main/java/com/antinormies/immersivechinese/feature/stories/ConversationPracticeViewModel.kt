@@ -2,8 +2,12 @@ package com.antinormies.immersivechinese.feature.stories
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.antinormies.immersivechinese.core.common.HanziInfo
 import com.antinormies.immersivechinese.core.common.HanziPinyinTable
+import com.antinormies.immersivechinese.core.common.HanziSegment
+import com.antinormies.immersivechinese.core.common.HanziSegmenter
 import com.antinormies.immersivechinese.core.common.ListeningState
+import com.antinormies.immersivechinese.core.common.buildHanziLookup
 import com.antinormies.immersivechinese.core.common.PinyinUtils
 import com.antinormies.immersivechinese.core.common.SpeechGrader
 import com.antinormies.immersivechinese.core.common.SpeechValidator
@@ -11,6 +15,7 @@ import com.antinormies.immersivechinese.core.common.TtsEngine
 import com.antinormies.immersivechinese.core.common.VoiceMatch
 import com.antinormies.immersivechinese.core.common.VoiceResult
 import com.antinormies.immersivechinese.core.domain.usecase.AwardXpUseCase
+import com.antinormies.immersivechinese.core.domain.usecase.GetAllWordsUseCase
 import com.antinormies.immersivechinese.core.domain.usecase.GetConversationUseCase
 import com.antinormies.immersivechinese.core.domain.usecase.GetPinyinTableUseCase
 import com.antinormies.immersivechinese.core.domain.usecase.ObserveSettingsUseCase
@@ -42,6 +47,8 @@ data class ConversationUiState(
     val feedback: SpeechFeedback? = null,
     val xpGained: Int = 0,
     val finished: Boolean = false,
+    val dictionary: Set<String> = emptySet(),
+    val lookup: Map<String, HanziInfo> = emptyMap(),
 ) {
     val currentLine: ConversationLine? get() = lines.getOrNull(currentIndex)
 }
@@ -49,6 +56,7 @@ data class ConversationUiState(
 @HiltViewModel
 class ConversationPracticeViewModel @Inject constructor(
     private val getConversation: GetConversationUseCase,
+    private val getAllWords: GetAllWordsUseCase,
     private val getPinyinTable: GetPinyinTableUseCase,
     private val observeSettings: ObserveSettingsUseCase,
     private val speechValidator: SpeechValidator,
@@ -65,15 +73,26 @@ class ConversationPracticeViewModel @Inject constructor(
     fun load(conversationId: String) {
         viewModelScope.launch {
             val settings = observeSettings().first()
-            pinyinTable = getPinyinTable()
+            val table = getPinyinTable()
+            pinyinTable = table
             val content = getConversation(conversationId)
+            val words = getAllWords()
+            val lookup = buildHanziLookup(words, table)
             _state.value = ConversationUiState(
                 loading = false,
                 conversation = content?.conversation,
                 lines = content?.lines ?: emptyList(),
+                dictionary = words.map { it.hanzi }.toSet(),
+                lookup = lookup,
             )
         }
     }
+
+    fun segmentsFor(text: String): List<HanziSegment> = HanziSegmenter.segment(text, _state.value.dictionary)
+
+    fun explain(text: String): HanziInfo? = _state.value.lookup[text]
+
+    fun speakText(text: String) = ttsEngine.speak(text)
 
     fun playCurrentLine() {
         _state.value.currentLine?.let { ttsEngine.speak(it.hanzi) }

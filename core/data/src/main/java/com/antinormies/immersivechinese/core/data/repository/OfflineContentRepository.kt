@@ -17,6 +17,8 @@ import com.antinormies.immersivechinese.core.model.StorySentence
 import com.antinormies.immersivechinese.core.model.Word
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import javax.inject.Inject
@@ -30,22 +32,27 @@ class OfflineContentRepository @Inject constructor(
 
     private val json = Json { ignoreUnknownKeys = true }
     private var pinyinTable: HanziPinyinTable? = null
+    private val seedLock = Mutex()
 
-    override suspend fun ensureSeeded() {
-        if (contentDao.wordCount() > 0) return
-        val levels = (1..HskLevel.MAX).map { level ->
+    override suspend fun ensureSeeded() = seedLock.withLock {
+        val allLevels = 1..HskLevel.MAX
+        val missing = allLevels.filter { contentDao.wordsByLevel(it).isEmpty() }
+        if (missing.isEmpty()) return
+        val levels = allLevels.map { level ->
             withContext(Dispatchers.IO) {
                 context.assets.open("content/hsk$level.json").bufferedReader().use {
                     json.decodeFromString<HskLevelContent>(it.readText())
                 }
             }
         }
-        contentDao.clearWords()
-        contentDao.clearConversations()
-        contentDao.clearLines()
-        contentDao.clearStories()
-        contentDao.clearSentences()
-        contentDao.clearQuizzes()
+        if (missing.isNotEmpty()) {
+            contentDao.clearWords()
+            contentDao.clearConversations()
+            contentDao.clearLines()
+            contentDao.clearStories()
+            contentDao.clearSentences()
+            contentDao.clearQuizzes()
+        }
         levels.forEach { c ->
             contentDao.insertWords(c.words.map { it.toEntity(c.level) })
             contentDao.insertConversations(c.conversations.map { it.toEntity(c.level) })
