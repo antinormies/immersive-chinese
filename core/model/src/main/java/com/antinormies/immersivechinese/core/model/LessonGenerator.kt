@@ -22,6 +22,16 @@ object LessonGenerator {
         rng: Random = Random(level * 7919L + index * 104729L),
     ): Lesson {
         val chunks = words.chunked(WORDS_PER_LESSON)
+        if (chunks.isEmpty()) {
+            return Lesson(
+                id = "hsk${level}_lesson_${index + 1}",
+                level = level,
+                index = index,
+                title = title,
+                exercises = emptyList(),
+                words = emptyList(),
+            )
+        }
         val chunk = chunks[index.coerceIn(0, chunks.lastIndex)]
         val pool = words.filter { it.id !in chunk.map { w -> w.id } }
         val exercises = mutableListOf<Exercise>()

@@ -34,7 +34,6 @@ import com.antinormies.immersivechinese.core.designsystem.Green
 import com.antinormies.immersivechinese.core.designsystem.InkSoft
 import com.antinormies.immersivechinese.feature.home.HomeScreen
 import com.antinormies.immersivechinese.feature.lesson.LessonScreen
-import com.antinormies.immersivechinese.feature.onboarding.OnboardingScreen
 import com.antinormies.immersivechinese.feature.onboarding.SplashScreen
 import com.antinormies.immersivechinese.feature.profile.ProfileScreen
 import com.antinormies.immersivechinese.feature.review.ReviewScreen
@@ -44,7 +43,6 @@ import com.antinormies.immersivechinese.feature.stories.StoryReaderScreen
 import kotlinx.serialization.Serializable
 
 @Serializable object SplashRoute
-@Serializable object OnboardingRoute
 @Serializable object MainRoute
 @Serializable data class LessonRoute(val level: Int, val index: Int)
 @Serializable data class StoryRoute(val storyId: String)
@@ -55,15 +53,10 @@ fun AppNavHost() {
     val navController = rememberNavController()
     NavHost(navController = navController, startDestination = SplashRoute) {
         composable<SplashRoute> {
-            SplashScreen(onReady = { onboarded ->
-                navController.navigate(if (onboarded) MainRoute else OnboardingRoute) {
+            SplashScreen(onReady = {
+                navController.navigate(MainRoute) {
                     popUpTo<SplashRoute> { inclusive = true }
                 }
-            })
-        }
-        composable<OnboardingRoute> {
-            OnboardingScreen(onDone = {
-                navController.navigate(MainRoute) { popUpTo<OnboardingRoute> { inclusive = true } }
             })
         }
         composable<MainRoute> {
