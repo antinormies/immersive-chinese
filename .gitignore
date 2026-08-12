@@ -3,7 +3,7 @@
 /local.properties
 /.idea
 .DS_Store
-/build
+**/build/
 /captures
 .externalNativeBuild
 .cxx
@@ -11,7 +11,6 @@ local.properties
 keystore/
 *.jks
 *.keystore
-app/build/
 # Other AI tool artifacts
 .commandcode/
 docs/

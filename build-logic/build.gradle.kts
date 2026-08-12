@@ -9,4 +9,5 @@ dependencies {
     implementation(libs.room.gradle.plugin)
     implementation(libs.ksp.gradle.plugin)
     implementation(libs.compose.compiler.gradle.plugin)
+    implementation("org.jetbrains.kotlin:kotlin-serialization:2.3.20")
 }

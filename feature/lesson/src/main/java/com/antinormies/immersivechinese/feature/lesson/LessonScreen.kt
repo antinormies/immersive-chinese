@@ -44,7 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.antinormies.immersivechinese.core.common.VoiceMatch
 import com.antinormies.immersivechinese.core.designsystem.Amber
@@ -139,7 +139,7 @@ private fun LessonTopBar(state: LessonUiState, onBack: () -> Unit) {
 
 @Composable
 private fun ExerciseContent(state: LessonUiState, viewModel: LessonViewModel) {
-    val exercise = state.currentExercise ?: return
+    val exercise = viewModel.currentExercise ?: return
     Column(
         Modifier
             .fillMaxSize()
@@ -200,7 +200,8 @@ private fun IntroView(exercise: Exercise.IntroWord, state: LessonUiState, viewMo
             Text("Tap to reveal", style = MaterialTheme.typography.bodySmall, color = InkSoft)
         }
     }
-    if (revealed && word.example != null) {
+    val example = word.example
+    if (revealed && example != null) {
         Spacer(Modifier.height(16.dp))
         Column(
             Modifier
@@ -212,10 +213,10 @@ private fun IntroView(exercise: Exercise.IntroWord, state: LessonUiState, viewMo
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Example", style = MaterialTheme.typography.labelSmall, color = GreenBorder)
                 Spacer(Modifier.weight(1f))
-                SpeakerButton({ viewModel.playAudio(word.example) }, size = 32.dp)
+                SpeakerButton({ viewModel.playAudio(example) }, size = 32.dp)
             }
             Spacer(Modifier.height(4.dp))
-            Text(word.example, fontSize = 22.sp, color = Ink, style = MaterialTheme.typography.titleLarge)
+            Text(example, fontSize = 22.sp, color = Ink, style = MaterialTheme.typography.titleLarge)
             word.examplePinyin?.let {
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = Blue)
             }
@@ -533,7 +534,7 @@ private fun Footer(state: LessonUiState, viewModel: LessonViewModel) {
                 DuoButton("Continue", onClick = viewModel::advance, color = Green)
             }
             else -> {
-                when (val ex = state.currentExercise) {
+                when (val ex = viewModel.currentExercise) {
                     is Exercise.IntroWord -> {
                         DuoButton(
                             text = "Got it!",

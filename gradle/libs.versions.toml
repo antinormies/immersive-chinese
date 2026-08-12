@@ -15,6 +15,7 @@ datastore = "1.2.1"
 navigationCompose = "2.9.5"
 uiTextGoogleFonts = "1.11.1"
 kotlinxSerialization = "1.9.0"
+desugarJdkLibs = "2.1.5"
 junit = "4.13.2"
 junitVersion = "1.3.0"
 espressoCore = "3.7.0"
@@ -51,6 +52,8 @@ androidx-hilt-navigation-compose = { group = "androidx.hilt", name = "hilt-navig
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 androidx-junit = { group = "androidx.test.ext", name = "junit", version.ref = "junitVersion" }
 androidx-espresso-core = { group = "androidx.test.espresso", name = "espresso-core", version.ref = "espressoCore" }
+
+androidx-tools-desugar = { group = "com.android.tools", name = "desugar_jdk_libs", version.ref = "desugarJdkLibs" }
 
 agp-gradle-plugin = { group = "com.android.tools.build", name = "gradle", version.ref = "agp" }
 kotlin-gradle-plugin = { group = "org.jetbrains.kotlin", name = "kotlin-gradle-plugin", version.ref = "kotlin" }

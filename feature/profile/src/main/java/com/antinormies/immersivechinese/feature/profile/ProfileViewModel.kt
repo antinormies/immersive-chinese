@@ -37,32 +37,36 @@ class ProfileViewModel @Inject constructor(
     private val observeStats: ObserveStatsUseCase,
     private val observeSettings: ObserveSettingsUseCase,
     private val getMasteredWordCount: GetMasteredWordCountUseCase,
-    private val refillHearts: RefillHeartsUseCase,
-    private val setShowPinyin: SetShowPinyinUseCase,
-    private val setShowTranslation: SetShowTranslationUseCase,
-    private val setUnlimitedHearts: SetUnlimitedHeartsUseCase,
-    private val setDailyGoal: SetDailyGoalUseCase,
+    private val refillHeartsUseCase: RefillHeartsUseCase,
+    private val setShowPinyinUseCase: SetShowPinyinUseCase,
+    private val setShowTranslationUseCase: SetShowTranslationUseCase,
+    private val setUnlimitedHeartsUseCase: SetUnlimitedHeartsUseCase,
+    private val setDailyGoalUseCase: SetDailyGoalUseCase,
 ) : ViewModel() {
 
     private val masteredFlow = MutableStateFlow(0)
 
-    val uiState: StateFlow<ProfileUiState> = combine(
-        observeStats(),
-        observeSettings(),
-        masteredFlow,
-    ) { stats, settings, mastered ->
-        ProfileUiState(
-            settings = settings,
-            xp = stats?.xp ?: 0,
-            streak = stats?.streakDays ?: 0,
-            bestStreak = stats?.bestStreak ?: 0,
-            hearts = stats?.hearts ?: 5,
-            lessonsCompleted = stats?.lessonsCompleted ?: 0,
-            wordsLearned = stats?.wordsLearned ?: 0,
-            minutesLearned = stats?.minutesLearned ?: 0,
-            masteredWords = mastered,
-        )
-    }.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5000), ProfileUiState())
+    private val profileFlow: kotlinx.coroutines.flow.Flow<ProfileUiState> = observeStats()
+        .combine(observeSettings()) { stats, settings -> stats to settings }
+        .combine(masteredFlow) { (stats, settings), mastered ->
+            ProfileUiState(
+                settings = settings,
+                xp = stats?.xp ?: 0,
+                streak = stats?.streakDays ?: 0,
+                bestStreak = stats?.bestStreak ?: 0,
+                hearts = stats?.hearts ?: 5,
+                lessonsCompleted = stats?.lessonsCompleted ?: 0,
+                wordsLearned = stats?.wordsLearned ?: 0,
+                minutesLearned = stats?.minutesLearned ?: 0,
+                masteredWords = mastered,
+            )
+        }
+
+    val uiState: StateFlow<ProfileUiState> = profileFlow.stateIn(
+        viewModelScope,
+        kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5000),
+        ProfileUiState(),
+    )
 
     init {
         viewModelScope.launch { masteredFlow.value = getMasteredWordCount() }
@@ -72,9 +76,9 @@ class ProfileViewModel @Inject constructor(
         viewModelScope.launch { masteredFlow.value = getMasteredWordCount() }
     }
 
-    fun setShowPinyin(show: Boolean) = viewModelScope.launch { setShowPinyin(show) }
-    fun setShowTranslation(show: Boolean) = viewModelScope.launch { setShowTranslation(show) }
-    fun setUnlimitedHearts(unlimited: Boolean) = viewModelScope.launch { setUnlimitedHearts(unlimited) }
-    fun setDailyGoal(minutes: Int) = viewModelScope.launch { setDailyGoal(minutes) }
-    fun refillHearts() = viewModelScope.launch { refillHearts() }
+    fun setShowPinyin(show: Boolean) = viewModelScope.launch { setShowPinyinUseCase(show) }
+    fun setShowTranslation(show: Boolean) = viewModelScope.launch { setShowTranslationUseCase(show) }
+    fun setUnlimitedHearts(unlimited: Boolean) = viewModelScope.launch { setUnlimitedHeartsUseCase(unlimited) }
+    fun setDailyGoal(minutes: Int) = viewModelScope.launch { setDailyGoalUseCase(minutes) }
+    fun refillHearts() = viewModelScope.launch { refillHeartsUseCase() }
 }

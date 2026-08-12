@@ -137,7 +137,7 @@ class LessonViewModel @Inject constructor(
 
     fun checkAnswer() {
         val s = _state.value
-        val ex = s.currentExercise ?: return
+        val ex = currentExercise ?: return
         if (s.phase != LessonPhase.ANSWERING || s.selectedIndex == null) return
         val correct = when (ex) {
             is Exercise.Choice -> ex.correctIndex == s.selectedIndex
@@ -161,7 +161,7 @@ class LessonViewModel @Inject constructor(
 
     fun onIntroGotIt() {
         val s = _state.value
-        val ex = s.currentExercise ?: return
+        val ex = currentExercise ?: return
         viewModelScope.launch { recordWordResult(wordIdOf(ex) ?: "", true, true) }
         _state.update { it.copy(phase = LessonPhase.CORRECT, correctCount = it.correctCount + 1) }
     }
@@ -180,7 +180,7 @@ class LessonViewModel @Inject constructor(
     fun advance() {
         val s = _state.value
         if (s.phase != LessonPhase.CORRECT) return
-        val ex = s.currentExercise ?: return
+        val ex = currentExercise ?: return
         val idx = s.currentIndex + 1
         if (idx >= (s.lesson?.exercises?.size ?: 0)) {
             finish()
@@ -203,7 +203,7 @@ class LessonViewModel @Inject constructor(
 
     fun tapTile(tileIndex: Int) {
         val s = _state.value
-        val ex = s.currentExercise as? Exercise.TapPairs ?: return
+        val ex = currentExercise as? Exercise.TapPairs ?: return
         if (s.phase != LessonPhase.ANSWERING) return
         val n = ex.words.size
         val firstTap = s.firstTap
@@ -228,7 +228,7 @@ class LessonViewModel @Inject constructor(
                 )
             }
             val total = (0 until n).flatMap { listOf(it, it + n) }.toSet()
-            if (it.matchedPairs.containsAll(total)) {
+            if (s.matchedPairs.containsAll(total)) {
                 viewModelScope.launch { recordWordResult(ex.words.first().id, true) }
                 _state.update { it.copy(phase = LessonPhase.CORRECT, correctCount = it.correctCount + 1) }
             }
@@ -239,7 +239,7 @@ class LessonViewModel @Inject constructor(
 
     fun removeBuilt(index: Int) {
         val s = _state.value
-        val ex = s.currentExercise as? Exercise.BuildSentence ?: return
+        val ex = currentExercise as? Exercise.BuildSentence ?: return
         val word = s.built[index]
         _state.update {
             it.copy(
@@ -251,7 +251,7 @@ class LessonViewModel @Inject constructor(
 
     fun tapChip(chip: String) {
         val s = _state.value
-        val ex = s.currentExercise as? Exercise.BuildSentence ?: return
+        val ex = currentExercise as? Exercise.BuildSentence ?: return
         if (s.phase != LessonPhase.ANSWERING) return
         val built = s.built.toMutableList().also { it.add(chip) }
         val remaining = s.remainingChips.toMutableList().also { it.remove(chip) }
@@ -269,7 +269,7 @@ class LessonViewModel @Inject constructor(
 
     fun startListening() {
         val s = _state.value
-        val ex = s.currentExercise ?: return
+        val ex = currentExercise ?: return
         if (s.phase != LessonPhase.ANSWERING) return
         if (ex !is Exercise.Speak) return
         _state.update { it.copy(listening = true, speechFeedback = null) }
@@ -313,7 +313,7 @@ class LessonViewModel @Inject constructor(
 
     fun validateTypedAnswer(text: String) {
         val s = _state.value
-        val ex = s.currentExercise as? Exercise.Speak ?: return
+        val ex = currentExercise as? Exercise.Speak ?: return
         if (s.phase != LessonPhase.ANSWERING) return
         val clean = text.trim()
         if (clean.isEmpty()) return
