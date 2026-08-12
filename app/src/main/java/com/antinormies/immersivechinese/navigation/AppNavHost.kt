@@ -8,7 +8,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -17,11 +17,14 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import com.antinormies.immersivechinese.MainViewModel
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
@@ -32,21 +35,22 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.antinormies.immersivechinese.core.designsystem.Green
 import com.antinormies.immersivechinese.core.designsystem.InkSoft
-import com.antinormies.immersivechinese.feature.home.HomeScreen
-import com.antinormies.immersivechinese.feature.lesson.LessonScreen
 import com.antinormies.immersivechinese.feature.onboarding.SplashScreen
 import com.antinormies.immersivechinese.feature.profile.ProfileScreen
 import com.antinormies.immersivechinese.feature.review.ReviewScreen
 import com.antinormies.immersivechinese.feature.stories.ConversationPracticeScreen
 import com.antinormies.immersivechinese.feature.stories.StoriesScreen
 import com.antinormies.immersivechinese.feature.stories.StoryReaderScreen
+import com.antinormies.immersivechinese.feature.videos.VideoCatalog
+import com.antinormies.immersivechinese.feature.videos.VideoPlayerScreen
+import com.antinormies.immersivechinese.feature.videos.VideoReviewScreen
 import kotlinx.serialization.Serializable
 
 @Serializable object SplashRoute
 @Serializable object MainRoute
-@Serializable data class LessonRoute(val level: Int, val index: Int)
 @Serializable data class StoryRoute(val storyId: String)
 @Serializable data class ConversationRoute(val conversationId: String)
+@Serializable data class VideoRoute(val videoId: String)
 
 @Composable
 fun AppNavHost() {
@@ -62,10 +66,6 @@ fun AppNavHost() {
         composable<MainRoute> {
             MainScaffold(navController)
         }
-        composable<LessonRoute> { backStackEntry ->
-            val route = backStackEntry.toRoute<LessonRoute>()
-            LessonScreen(route.level, route.index, onExit = { navController.popBackStack() })
-        }
         composable<StoryRoute> { backStackEntry ->
             val route = backStackEntry.toRoute<StoryRoute>()
             StoryReaderScreen(route.storyId, onExit = { navController.popBackStack() })
@@ -74,13 +74,20 @@ fun AppNavHost() {
             val route = backStackEntry.toRoute<ConversationRoute>()
             ConversationPracticeScreen(route.conversationId, onExit = { navController.popBackStack() })
         }
+        composable<VideoRoute> { backStackEntry ->
+            val route = backStackEntry.toRoute<VideoRoute>()
+            val video = VideoCatalog.byId(route.videoId)
+            if (video != null) {
+                VideoPlayerScreen(video, onExit = { navController.popBackStack() })
+            }
+        }
     }
 }
 
 private data class TabItem(val label: String, val icon: ImageVector)
 
 private val tabs = listOf(
-    TabItem("Learn", Icons.Rounded.School),
+    TabItem("Videos", Icons.Rounded.PlayCircle),
     TabItem("Stories", Icons.Rounded.AutoStories),
     TabItem("Review", Icons.Rounded.History),
     TabItem("Profile", Icons.Rounded.Person),
@@ -89,6 +96,8 @@ private val tabs = listOf(
 @Composable
 private fun MainScaffold(navController: NavHostController) {
     var selected by rememberSaveable { mutableIntStateOf(0) }
+    val mainViewModel: MainViewModel = hiltViewModel()
+    LaunchedEffect(Unit) { mainViewModel.refresh() }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -126,9 +135,8 @@ private fun MainScaffold(navController: NavHostController) {
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             when (selected) {
-                0 -> HomeScreen(
-                    onLessonClick = { level, index -> navController.navigate(LessonRoute(level, index)) },
-                    onOpenReview = { selected = 2 },
+                0 -> VideoReviewScreen(
+                    onOpenVideo = { navController.navigate(VideoRoute(it.youtubeId)) },
                 )
                 1 -> StoriesScreen(
                     onOpenStory = { navController.navigate(StoryRoute(it)) },
