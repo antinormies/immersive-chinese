@@ -1,5 +1,9 @@
 package com.antinormies.immersivechinese.feature.stories
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -40,9 +44,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.antinormies.immersivechinese.core.common.VoiceMatch
@@ -56,12 +62,17 @@ import com.antinormies.immersivechinese.core.designsystem.Ink
 import com.antinormies.immersivechinese.core.designsystem.InkSoft
 import com.antinormies.immersivechinese.core.designsystem.MicButton
 import com.antinormies.immersivechinese.core.designsystem.Red
+import com.antinormies.immersivechinese.core.designsystem.TapToLearnText
 
 @Composable
 fun ConversationPracticeScreen(conversationId: String, onExit: () -> Unit) {
     val viewModel: ConversationPracticeViewModel = hiltViewModel()
     val state by viewModel.state.collectAsStateWithLifecycle()
     var typed by remember { mutableStateOf("") }
+    val context = LocalContext.current
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) viewModel.startListening()
+    }
 
     LaunchedEffect(Unit) { viewModel.load(conversationId) }
 
@@ -93,7 +104,14 @@ fun ConversationPracticeScreen(conversationId: String, onExit: () -> Unit) {
                         Text("${state.currentIndex + 1}/${state.lines.size}", style = MaterialTheme.typography.labelMedium, color = InkSoft)
                         Spacer(Modifier.height(10.dp))
                         Text(line.speaker, style = MaterialTheme.typography.labelSmall, color = Blue)
-                        Text(line.hanzi, fontSize = 28.sp, color = Ink, style = MaterialTheme.typography.titleLarge)
+                        val lineSegments = remember(line.hanzi, state.dictionary) { viewModel.segmentsFor(line.hanzi) }
+                        TapToLearnText(
+                            text = line.hanzi,
+                            segments = lineSegments,
+                            onSpeak = viewModel::speakText,
+                            onExplain = viewModel::explain,
+                            fontSize = 28.sp,
+                        )
                         Text(line.pinyin, fontSize = 18.sp, color = Blue)
                         Text(line.translation, style = MaterialTheme.typography.bodyMedium, color = InkSoft)
                         Spacer(Modifier.height(16.dp))
@@ -117,7 +135,16 @@ fun ConversationPracticeScreen(conversationId: String, onExit: () -> Unit) {
                         if (state.listening) {
                             Text("Listening…", style = MaterialTheme.typography.titleMedium, color = Red)
                         }
-                        MicButton(listening = state.listening, onClick = { viewModel.startListening() })
+                        MicButton(
+                            listening = state.listening,
+                            onClick = {
+                                if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                                    viewModel.startListening()
+                                } else {
+                                    permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                }
+                            },
+                        )
                         Spacer(Modifier.height(10.dp))
                         state.feedback?.let { fb ->
                             val color = when (fb.match) {

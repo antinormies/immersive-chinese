@@ -2,8 +2,14 @@ package com.antinormies.immersivechinese.feature.stories
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.antinormies.immersivechinese.core.common.HanziInfo
+import com.antinormies.immersivechinese.core.common.HanziSegment
+import com.antinormies.immersivechinese.core.common.HanziSegmenter
 import com.antinormies.immersivechinese.core.common.TtsEngine
+import com.antinormies.immersivechinese.core.common.buildHanziLookup
 import com.antinormies.immersivechinese.core.domain.usecase.AwardXpUseCase
+import com.antinormies.immersivechinese.core.domain.usecase.GetAllWordsUseCase
+import com.antinormies.immersivechinese.core.domain.usecase.GetPinyinTableUseCase
 import com.antinormies.immersivechinese.core.domain.usecase.GetStoryUseCase
 import com.antinormies.immersivechinese.core.domain.usecase.ObserveSettingsUseCase
 import com.antinormies.immersivechinese.core.model.Story
@@ -31,11 +37,15 @@ data class StoryUiState(
     val quizCorrect: Int = 0,
     val finished: Boolean = false,
     val xpEarned: Int = 0,
+    val dictionary: Set<String> = emptySet(),
+    val lookup: Map<String, HanziInfo> = emptyMap(),
 )
 
 @HiltViewModel
 class StoryViewModel @Inject constructor(
     private val getStory: GetStoryUseCase,
+    private val getAllWords: GetAllWordsUseCase,
+    private val getPinyinTable: GetPinyinTableUseCase,
     private val observeSettings: ObserveSettingsUseCase,
     private val ttsEngine: TtsEngine,
     private val awardXp: AwardXpUseCase,
@@ -50,6 +60,8 @@ class StoryViewModel @Inject constructor(
         viewModelScope.launch {
             val settings = observeSettings().first()
             val content = getStory(storyId)
+            val words = getAllWords()
+            val lookup = buildHanziLookup(words, getPinyinTable())
             _state.value = StoryUiState(
                 loading = false,
                 story = content?.story,
@@ -57,9 +69,15 @@ class StoryViewModel @Inject constructor(
                 questions = content?.quizzes ?: emptyList(),
                 showPinyin = settings.showPinyin,
                 showTranslation = settings.showTranslation,
+                dictionary = words.map { it.hanzi }.toSet(),
+                lookup = lookup,
             )
         }
     }
+
+    fun segmentsFor(text: String): List<HanziSegment> = HanziSegmenter.segment(text, _state.value.dictionary)
+
+    fun explain(text: String): HanziInfo? = _state.value.lookup[text]
 
     fun togglePinyin() = _state.update { it.copy(showPinyin = !it.showPinyin) }
     fun toggleTranslation() = _state.update { it.copy(showTranslation = !it.showTranslation) }

@@ -66,6 +66,8 @@ class HanziPinyinTable {
 
     fun pinyinOf(c: Char): String? = charToPinyin[c]
 
+    fun asMap(): Map<Char, String> = HashMap(charToPinyin)
+
     fun toPinyinSequence(hanzi: String): List<String> =
         hanzi.filter { PinyinUtils.isCjk(it) }.mapNotNull { charToPinyin[it] }
 }

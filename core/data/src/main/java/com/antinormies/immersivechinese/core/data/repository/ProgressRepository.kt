@@ -140,19 +140,23 @@ class OfflineProgressRepository @Inject constructor(
     }
 
     override suspend fun recordWordResult(wordId: String, correct: Boolean, isIntro: Boolean) {
+        if (wordId.isBlank()) return
+        updateWordStats(wordId, correct)
+        if (!correct && !isIntro) {
+            progressDao.upsertReviewItem(scheduleAfterWrong(wordId).toEntity())
+        }
+    }
+
+    private suspend fun updateWordStats(wordId: String, correct: Boolean) {
         val s = progressDao.wordStats(wordId) ?: WordStatsEntity(wordId)
-        val seen = s.timesSeen + 1
         val updated = s.toModel().copy(
-            timesSeen = seen,
+            timesSeen = s.timesSeen + 1,
             timesCorrect = s.timesCorrect + if (correct) 1 else 0,
             timesWrong = s.timesWrong + if (correct) 0 else 1,
             mastered = s.mastered || (s.timesCorrect + if (correct) 1 else 0) >= 3,
         )
         progressDao.upsertWordStats(updated.toEntity())
-        if (!correct && !isIntro) {
-            progressDao.upsertReviewItem(scheduleAfterWrong(wordId).toEntity())
-        }
-        if (correct && s.timesSeen == 0) {
+        if (correct && s.timesCorrect == 0) {
             val stats = progressDao.getStats()
             val base = stats?.toModel() ?: UserStats()
             progressDao.upsertStats(base.copy(wordsLearned = base.wordsLearned + 1).toEntity())
@@ -178,11 +182,7 @@ class OfflineProgressRepository @Inject constructor(
         } else {
             progressDao.upsertReviewItem(graded.toEntity())
         }
-        if (grade != ReviewGrade.AGAIN) {
-            recordWordResult(wordId, correct = true)
-        } else {
-            recordWordResult(wordId, correct = false)
-        }
+        updateWordStats(wordId, correct = grade != ReviewGrade.AGAIN)
     }
 
     override suspend fun statsNow(): UserStats? = progressDao.getStats()?.toModel()
