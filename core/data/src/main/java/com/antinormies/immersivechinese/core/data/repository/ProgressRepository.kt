@@ -152,6 +152,11 @@ class OfflineProgressRepository @Inject constructor(
         if (!correct && !isIntro) {
             progressDao.upsertReviewItem(scheduleAfterWrong(wordId).toEntity())
         }
+        if (correct && s.timesSeen == 0) {
+            val stats = progressDao.getStats()
+            val base = stats?.toModel() ?: UserStats()
+            progressDao.upsertStats(base.copy(wordsLearned = base.wordsLearned + 1).toEntity())
+        }
     }
 
     override suspend fun masteredWordCount(): Int = progressDao.masteredCount()

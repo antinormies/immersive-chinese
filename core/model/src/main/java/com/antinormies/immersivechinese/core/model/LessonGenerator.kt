@@ -52,6 +52,7 @@ object LessonGenerator {
             if (rng.nextFloat() < 0.6f) {
                 exercises += Exercise.Speak(w.id, "Say this word", w.hanzi, w.pinyin, w.meaning)
             }
+            exercises += Exercise.WriteCharacter(w.id, w.hanzi, w.pinyin, w.meaning)
             if (w.example != null && w.exampleSegments.size >= 2) {
                 val distractChips = pool.shuffled(rng).take(2).map { it.hanzi }
                 val chips = (w.exampleSegments + distractChips).shuffled(rng)

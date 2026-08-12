@@ -70,6 +70,7 @@ import com.antinormies.immersivechinese.core.designsystem.PairTile
 import com.antinormies.immersivechinese.core.designsystem.Red
 import com.antinormies.immersivechinese.core.designsystem.SentenceChip
 import com.antinormies.immersivechinese.core.designsystem.SpeakerButton
+import com.antinormies.immersivechinese.core.designsystem.WritePad
 import com.antinormies.immersivechinese.core.model.Exercise
 import kotlinx.coroutines.delay
 
@@ -97,13 +98,12 @@ fun LessonScreen(level: Int, index: Int, onExit: () -> Unit) {
                 state.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = Green)
                 }
+                state.lesson?.exercises.isNullOrEmpty() -> EmptyLessonView(onExit)
                 state.phase == LessonPhase.COMPLETED -> LessonResultView(state, onExit)
                 state.phase == LessonPhase.OUT_OF_HEARTS -> OutOfHeartsView(onExit)
                 else -> {
-                    Column(Modifier.weight(1f)) {
-                        ExerciseContent(state, viewModel)
-                        Footer(state, viewModel)
-                    }
+                    ExerciseContent(state, viewModel, Modifier.weight(1f))
+                    Footer(state, viewModel)
                 }
             }
         }
@@ -138,10 +138,10 @@ private fun LessonTopBar(state: LessonUiState, onBack: () -> Unit) {
 }
 
 @Composable
-private fun ExerciseContent(state: LessonUiState, viewModel: LessonViewModel) {
+private fun ExerciseContent(state: LessonUiState, viewModel: LessonViewModel, modifier: Modifier = Modifier) {
     val exercise = viewModel.currentExercise ?: return
     Column(
-        Modifier
+        modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp),
@@ -164,6 +164,7 @@ private fun ExerciseContent(state: LessonUiState, viewModel: LessonViewModel) {
             is Exercise.Speak -> SpeakView(exercise, state, viewModel)
             is Exercise.BuildSentence -> BuildView(exercise, state, viewModel)
             is Exercise.StoryCheckpoint -> CheckpointView(exercise, state, viewModel)
+            is Exercise.WriteCharacter -> WriteView(exercise, state, viewModel)
         }
     }
 }
@@ -419,6 +420,52 @@ private fun SpeakView(exercise: Exercise.Speak, state: LessonUiState, viewModel:
     Spacer(Modifier.height(8.dp))
 }
 
+@Composable
+private fun WriteView(exercise: Exercise.WriteCharacter, state: LessonUiState, viewModel: LessonViewModel) {
+    Spacer(Modifier.height(12.dp))
+    Text("Write this character", style = MaterialTheme.typography.headlineSmall, color = Ink, textAlign = TextAlign.Center)
+    Text(exercise.meaning, style = MaterialTheme.typography.bodyMedium, color = InkSoft, textAlign = TextAlign.Center)
+    Spacer(Modifier.height(12.dp))
+    WritePad(guide = exercise.hanzi, enabled = state.phase == LessonPhase.ANSWERING)
+    Spacer(Modifier.height(10.dp))
+    if (state.phase == LessonPhase.WRONG && state.showAnswer) {
+        FeedbackBanner("Answer: ${exercise.hanzi} (${exercise.pinyin})", Red)
+    }
+}
+
+@Composable
+private fun WriteControls(exercise: Exercise.WriteCharacter, state: LessonUiState, viewModel: LessonViewModel) {
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        OutlinedTextField(
+            value = state.writeTyped,
+            onValueChange = viewModel::onWriteTypedChange,
+            placeholder = { Text("Type what you wrote") },
+            singleLine = true,
+            modifier = Modifier.weight(1f),
+            shape = RoundedCornerShape(12.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = Green,
+                unfocusedBorderColor = DisabledGray,
+                cursorColor = Green,
+            ),
+        )
+        DuoButton(
+            text = "Check",
+            onClick = {
+                viewModel.checkWriteAnswer(exercise, state.writeTyped)
+                viewModel.onWriteTypedChange("")
+            },
+            modifier = Modifier.width(96.dp),
+            enabled = state.writeTyped.isNotBlank() && state.phase == LessonPhase.ANSWERING,
+            height = 50.dp,
+        )
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BuildView(exercise: Exercise.BuildSentence, state: LessonUiState, viewModel: LessonViewModel) {
@@ -562,6 +609,9 @@ private fun Footer(state: LessonUiState, viewModel: LessonViewModel) {
                     is Exercise.TapPairs -> {
                         Spacer(Modifier.height(8.dp))
                     }
+                    is Exercise.WriteCharacter -> {
+                        WriteControls(exercise = ex, state = state, viewModel = viewModel)
+                    }
                     null -> Unit
                 }
             }
@@ -600,6 +650,33 @@ private fun LessonResultView(state: LessonUiState, onExit: () -> Unit) {
         )
         Spacer(Modifier.height(28.dp))
         DuoButton("Continue", onClick = onExit)
+    }
+}
+
+@Composable
+private fun EmptyLessonView(onExit: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Box(
+            Modifier.size(96.dp).clip(CircleShape).background(DisabledGray),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(52.dp))
+        }
+        Spacer(Modifier.height(20.dp))
+        Text("Nothing to practice yet", style = MaterialTheme.typography.displaySmall, color = Ink)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "This lesson has no content. Try another lesson or check back after more words are added.",
+            style = MaterialTheme.typography.bodyLarge,
+            color = InkSoft,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(28.dp))
+        DuoButton("Back to path", onClick = onExit, color = Green)
     }
 }
 
